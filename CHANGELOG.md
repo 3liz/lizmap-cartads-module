@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+* Compatibilité avec Lizmap Web Client 3.10
+* Tests : mise à jour des plugins QGIS Server déjà installés
+
 ## 1.0.3 - 2026-06-23
 
 ### Fixed
