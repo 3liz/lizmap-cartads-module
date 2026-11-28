@@ -3,9 +3,21 @@ const cartAds = function() {
     const NOM_DOSSIER_CARTADS = 'cartads_dossier_geo';
     const NOM_COUCHE_PARCELLES_HISTORIQUE = 'cartads_parcelle_historique';
 
+    /**
+     * Build a list of SQL string literals for an IN expression filter.
+     *
+     * The single quotes of the values, coming from the URL or the Cart@DS API, are doubled.
+     *
+     * @param {string[]} values - The values
+     * @return {string} The values quoted and separated by commas
+     */
+    function quotedList(values) {
+        return values.map(v => `'${String(v).replaceAll("'", "''")}'`).join(',');
+    }
+
     function goToParcelles(parcelles) {
         const layer = lizMap.mainLizmap.state.layersAndGroupsCollection.getLayerByName(NOM_COUCHE_PARCELLES);
-        const filter = `"cartads_parcelle" IN ( ${parcelles.map(p => `'${p}'`).join(',')} )`;
+        const filter = `"cartads_parcelle" IN ( ${quotedList(parcelles)} )`;
         const options = {
             'TYPENAME': NOM_COUCHE_PARCELLES,
             'EXP_FILTER': filter,
@@ -20,7 +32,7 @@ const cartAds = function() {
             features.forEach((feature) => {
                 featureIds.push(feature.getProperties().cartads_parcelle_id);
                 if (extent == null) {
-                    extent = feature.getGeometry().getExtent();
+                    extent = [...feature.getGeometry().getExtent()];
                 } else {
                     lizMap.ol.extent.extend(extent, feature.getGeometry().getExtent());
                 }
@@ -45,7 +57,7 @@ const cartAds = function() {
             // using cadastre
             if (globalThis.cadastreConfig && globalThis.cadastreConfig.parcelle) {
                 const wmsName = globalThis.cadastreConfig.parcelle.shortName ?? globalThis.cadastreConfig.parcelle.name;
-                wmsFilter = `"geo_parcelle" IN ( ${features.map(p => `'${p.getProperties().geo_parcelle}'`).join(',')} )`;
+                const wmsFilter = `"geo_parcelle" IN ( ${quotedList(features.map(p => p.getProperties().geo_parcelle))} )`;
                 wmsParams = {
                     QUERY_LAYERS: wmsName,
                     LAYERS: wmsName,
@@ -112,7 +124,7 @@ const cartAds = function() {
             const dlayer = lizMap.mainLizmap.state.layersAndGroupsCollection.getLayerByName(NOM_DOSSIER_CARTADS);
             dlayer.checked = true;
 
-            const filter = `"nom_dossier" IN ( ${dossiers.map(d => `'${d}'`).join(',')} )`;
+            const filter = `"nom_dossier" IN ( ${quotedList(dossiers)} )`;
             // Get feature info
             const wmsParams = {
                 QUERY_LAYERS: NOM_DOSSIER_CARTADS,
@@ -146,41 +158,37 @@ const cartAds = function() {
                 features.forEach((feature) => {
                     featureIds.push(feature.getProperties().id_dossier);
                     if (extent == null) {
-                        extent = feature.getGeometry().getExtent();
+                        extent = [...feature.getGeometry().getExtent()];
                     } else {
                         lizMap.ol.extent.extend(extent, feature.getGeometry().getExtent());
                     }
                 });
 
+                // The dossiers have no geometry: zoom to their parcels in the history layer
                 if (extent === null && parcelles.length > 0) {
-                    let parcelleIds = [];
-                    // Filter
-                    const parcelleFilter = `"cartads_parcelle" IN ( ${parcelles.map(p => `'${p}'`).join(',')} )`;
+                    const parcelleFilter = `"cartads_parcelle" IN ( ${quotedList(parcelles)} )`;
                     const parcelleOptions = {
                         'TYPENAME': NOM_COUCHE_PARCELLES_HISTORIQUE,
                         'EXP_FILTER': parcelleFilter,
                     };
 
-                    lizMap.mainLizmap.wfs.getFeature(parcelleOptions).then((featureCollection) => {
-                        const features = format.readFeatures(featureCollection, {
+                    // The zoom must be done once the WFS response is received
+                    lizMap.mainLizmap.wfs.getFeature(parcelleOptions).then((parcelleCollection) => {
+                        const parcelleFeatures = format.readFeatures(parcelleCollection, {
                             featureProjection: lizMap.mainLizmap.projection,
                         });
-                        features.forEach((feature) => {
-                            parcelleIds.push(feature.getProperties().cartads_parcelle_id);
-                            if (extent == null) {
-                                extent = feature.getGeometry().getExtent();
+                        let parcelleExtent = null;
+                        parcelleFeatures.forEach((feature) => {
+                            if (parcelleExtent == null) {
+                                parcelleExtent = [...feature.getGeometry().getExtent()];
                             } else {
-                                lizMap.ol.extent.extend(extent, feature.getGeometry().getExtent());
+                                lizMap.ol.extent.extend(parcelleExtent, feature.getGeometry().getExtent());
                             }
                         });
-                    });
-
-                    if (parcelleIds.length > 0) {
-                        // Zoom
-                        if (extent !== null) {
-                            lizMap.mainLizmap.map.getView().fit(extent, {duration: 1000});
+                        if (parcelleExtent !== null) {
+                            lizMap.mainLizmap.map.getView().fit(parcelleExtent, {duration: 1000});
                         }
-                    }
+                    });
                 }
 
                 if (featureIds.length > 0) {
